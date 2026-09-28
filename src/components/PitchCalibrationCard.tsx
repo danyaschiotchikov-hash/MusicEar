@@ -57,7 +57,9 @@ const TIMBRE_OPTIONS: TimbreOption[] = [
   { id: 'soft_sine', labelRu: '🌊 Чистый синус' },
 ];
 
-export const PitchCalibrationCard: React.FC<PitchCalibrationCardProps> = ({
+const TICKS = Array.from({ length: 121 }, (_, idx) => -120 + idx * 2);
+
+export const PitchCalibrationCard: React.FC<PitchCalibrationCardProps> = React.memo(({
   settings,
 }) => {
   // Target Note State (default A4 = 440 Hz)
@@ -358,13 +360,14 @@ export const PitchCalibrationCard: React.FC<PitchCalibrationCardProps> = ({
       let frequency = 0.015;
 
       if (isActive) {
-        // Scramble currentFreq to select a pseudo-random seed
-        const seed = Math.sin(currentFreq * 131.7 * oscCoeffs.freqSeed) * 43758.5453;
+        const freqVal = currentFreqRef.current;
+        // Scramble freqVal to select a pseudo-random seed
+        const seed = Math.sin(freqVal * 131.7 * oscCoeffs.freqSeed) * 43758.5453;
         const rand = seed - Math.floor(seed);
         
         // Both amplitude and frequency are highly responsive to slider adjustments but look completely different in each task
         amplitude = (12 + rand * 16) * oscCoeffs.ampSeed; 
-        frequency = (0.011 + (currentFreq % 12) * 0.0008) * oscCoeffs.freqSeed; 
+        frequency = (0.011 + (freqVal % 12) * 0.0008) * oscCoeffs.freqSeed; 
         waveSpeed = (0.035 + rand * 0.035) * oscCoeffs.speedSeed;
       } else {
         // Subtle idle vibration wave
@@ -408,13 +411,9 @@ export const PitchCalibrationCard: React.FC<PitchCalibrationCardProps> = ({
     return () => {
       cancelAnimationFrame(animId);
     };
-  }, [isActive, currentFreq, oscCoeffs]);
+  }, [isActive, oscCoeffs]);
 
-  // Generate ticks for sliding compass-style tuner ruler (-120 to +120 cents)
-  const ticks = [];
-  for (let i = -120; i <= 120; i += 2) {
-    ticks.push(i);
-  }
+  const ticks = TICKS;
 
   return (
     <div className="w-full max-w-lg mx-auto space-y-4">
@@ -825,4 +824,4 @@ export const PitchCalibrationCard: React.FC<PitchCalibrationCardProps> = ({
       )}
     </div>
   );
-};
+});

@@ -29,6 +29,7 @@ export interface MusicItem {
   desc?: string;
   modeQuality?: 'мажор' | 'минор'; // Folk mode inclination badge
   forceAscendingOnly?: boolean; // For melodic major & minor
+  mnemonicHook?: string; // Melodic ear memory hook / association (e.g. 'К Элизе', 'Чижик-пыжик')
 }
 
 export type TimbreType = 'salamander' | 'triangle';
@@ -88,7 +89,7 @@ export interface PlaybackSettings {
   degreeSubMode?: 'cards' | 'marathon'; // practice cards vs marathon survival in scale degree mode
 }
 
-export type TrainingMode = 'standard' | 'oral' | 'construction' | 'degree' | 'tonal' | 'progression' | 'harmonization' | 'pitch_memory' | 'marathon';
+export type TrainingMode = 'standard' | 'oral' | 'construction' | 'degree' | 'tonal' | 'progression' | 'dictation' | 'pitch_memory' | 'marathon';
 
 export interface ItemStat {
   tested: number;

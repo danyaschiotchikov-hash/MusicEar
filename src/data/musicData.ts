@@ -106,6 +106,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'м.2',
     category: 'simple_intervals',
     semitones: [0, 1],
+    mnemonicHook: '«К Элизе» (Бетховен) / «Челюсти»',
   },
   {
     id: 'b2',
@@ -113,6 +114,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'б.2',
     category: 'simple_intervals',
     semitones: [0, 2],
+    mnemonicHook: '«Во поле берёза стояла» / «Happy Birthday»',
   },
   {
     id: 'm3',
@@ -120,6 +122,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'м.3',
     category: 'simple_intervals',
     semitones: [0, 3],
+    mnemonicHook: '«В лесу родилась ёлочка» / «Кукушка»',
   },
   {
     id: 'b3',
@@ -127,6 +130,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'б.3',
     category: 'simple_intervals',
     semitones: [0, 4],
+    mnemonicHook: '«Чижик-пыжик» / «Весна» (Вивальди)',
   },
   {
     id: 'ch4',
@@ -134,6 +138,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'ч.4',
     category: 'simple_intervals',
     semitones: [0, 5],
+    mnemonicHook: '«Гимн» / «В траве сидел кузнечик»',
   },
   {
     id: 'tritone',
@@ -141,6 +146,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'Тритон',
     category: 'simple_intervals',
     semitones: [0, 6],
+    mnemonicHook: '«West Side Story» (Maria) / «Симпсоны»',
   },
   {
     id: 'ch5',
@@ -148,6 +154,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'ч.5',
     category: 'simple_intervals',
     semitones: [0, 7],
+    mnemonicHook: '«Звёздные войны» / «Twinkle Star»',
   },
   {
     id: 'm6',
@@ -155,6 +162,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'м.6',
     category: 'simple_intervals',
     semitones: [0, 8],
+    mnemonicHook: '«Love Story» / «Элизабет»',
   },
   {
     id: 'b6',
@@ -162,6 +170,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'б.6',
     category: 'simple_intervals',
     semitones: [0, 9],
+    mnemonicHook: '«В лесу родилась ёлочка» (запев) / «My Way»',
   },
   {
     id: 'm7',
@@ -169,6 +178,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'м.7',
     category: 'simple_intervals',
     semitones: [0, 10],
+    mnemonicHook: '«The Winner Takes It All» (ABBA)',
   },
   {
     id: 'b7',
@@ -176,6 +186,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'б.7',
     category: 'simple_intervals',
     semitones: [0, 11],
+    mnemonicHook: '«Take On Me» / «Superman Theme»',
   },
   {
     id: 'ch8',
@@ -183,6 +194,7 @@ export const ALL_ITEMS: MusicItem[] = [
     shortName: 'ч.8',
     category: 'simple_intervals',
     semitones: [0, 12],
+    mnemonicHook: '«Somewhere Over the Rainbow»',
   },
 
   // 2. Характерные интервалы (с разрешениями)

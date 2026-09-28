@@ -9,12 +9,12 @@ interface BugReportModalProps {
 
 const SECTION_MAP: Record<string, string> = {
   'standard': 'Стандартный тест (Интервалы/Аккорды)',
-  'oral': 'Слуховой диктант',
+  'oral': 'Устный опрос (Элементы на слух)',
   'construction': 'Конструктор созвучий',
   'degree': 'Ступени в тональности',
   'tonal': 'Функциональный слух',
   'progression': 'Цепочки аккордов',
-  'harmonization': 'Гармонизация сопрано',
+  'dictation': 'Мелодический диктант',
   'pitch_memory': 'Калибровка высоты тона',
   'marathon': 'Марафон (Выживание)',
   'settings': 'Настройки звука/интерфейса',

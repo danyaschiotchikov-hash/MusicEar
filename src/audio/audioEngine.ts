@@ -277,6 +277,7 @@ class AudioEngine {
       // The note sustains singing body until the exact onset of the next note,
       // with a slight 18% micro-overlap (35-50ms) to ensure absolute continuity without acoustic gaps.
       const overlap = Math.min(0.065, duration * 0.18);
+      const attackTime = Math.min(0.012, duration * 0.15);
 
       if (isLastNote) {
         // Final note of the scale/mode: sings longer and resolves with natural decay
@@ -288,25 +289,26 @@ class AudioEngine {
         );
 
         noteGain.gain.setValueAtTime(0.0001, startTime);
-        noteGain.gain.exponentialRampToValueAtTime(totalVolume, startTime + 0.012);
+        noteGain.gain.exponentialRampToValueAtTime(totalVolume, startTime + attackTime);
         noteGain.gain.exponentialRampToValueAtTime(
           Math.max(0.0001, totalVolume * 0.75),
-          startTime + duration
+          startTime + Math.max(attackTime + 0.01, duration)
         );
         noteGain.gain.exponentialRampToValueAtTime(0.0001, startTime + lastDur);
 
         stopTime = startTime + lastDur + 0.05;
       } else {
         // Continuous cantabile connection for intermediate scale notes
+        const legAttack = Math.min(0.008, duration * 0.15);
         filter.frequency.setValueAtTime(baseCutoff, startTime);
         filter.frequency.setValueAtTime(baseCutoff * 0.88, startTime + duration);
 
         noteGain.gain.setValueAtTime(0.0001, startTime);
-        noteGain.gain.exponentialRampToValueAtTime(totalVolume, startTime + 0.008);
-        // Holds 85% full volume up to the start of the next note
+        noteGain.gain.exponentialRampToValueAtTime(totalVolume, startTime + legAttack);
+        // Holds singing volume up to the start of the next note
         noteGain.gain.exponentialRampToValueAtTime(
           Math.max(0.0001, totalVolume * 0.85),
-          startTime + duration
+          startTime + Math.max(legAttack + 0.005, duration)
         );
         // Smooth legato release during overlap with next note
         noteGain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration + overlap);
@@ -314,6 +316,7 @@ class AudioEngine {
         stopTime = startTime + duration + overlap + 0.02;
       }
     } else {
+      const attackTime = Math.min(0.006, duration * 0.1);
       filter.frequency.setValueAtTime(baseCutoff, startTime);
       filter.frequency.exponentialRampToValueAtTime(
         Math.max(300, freq * 1.2),
@@ -322,14 +325,14 @@ class AudioEngine {
 
       // Instant attack, smooth exponential decay
       noteGain.gain.setValueAtTime(0.0001, startTime);
-      noteGain.gain.exponentialRampToValueAtTime(totalVolume, startTime + 0.006);
+      noteGain.gain.exponentialRampToValueAtTime(totalVolume, startTime + attackTime);
       noteGain.gain.exponentialRampToValueAtTime(
         Math.max(0.0001, totalVolume * 0.6),
-        startTime + 0.12 * decayFactor
+        startTime + Math.max(attackTime + 0.01, 0.12 * decayFactor)
       );
       noteGain.gain.exponentialRampToValueAtTime(
         0.0001,
-        startTime + duration * decayFactor
+        startTime + Math.max(attackTime + 0.02, duration * decayFactor)
       );
     }
 
@@ -411,25 +414,38 @@ class AudioEngine {
       const overlap = Math.min(0.065, duration * 0.18);
       if (isLastNote) {
         const lastDur = duration * 1.8 * decayFactor;
+        const attackTime = Math.min(0.01, duration * 0.15);
         gainNode.gain.setValueAtTime(0.0001, startTime);
-        gainNode.gain.exponentialRampToValueAtTime(totalVolume, startTime + 0.01);
-        gainNode.gain.setValueAtTime(totalVolume * 0.8, startTime + duration);
+        gainNode.gain.exponentialRampToValueAtTime(totalVolume, startTime + attackTime);
+        gainNode.gain.exponentialRampToValueAtTime(
+          Math.max(0.0001, totalVolume * 0.8),
+          startTime + Math.max(attackTime + 0.01, duration)
+        );
         gainNode.gain.exponentialRampToValueAtTime(0.0001, startTime + lastDur);
         stopTime = startTime + lastDur + 0.05;
       } else {
+        const attackTime = Math.min(0.008, duration * 0.15);
         gainNode.gain.setValueAtTime(0.0001, startTime);
-        gainNode.gain.exponentialRampToValueAtTime(totalVolume, startTime + 0.008);
-        gainNode.gain.setValueAtTime(totalVolume * 0.88, startTime + duration);
+        gainNode.gain.exponentialRampToValueAtTime(totalVolume, startTime + attackTime);
+        gainNode.gain.exponentialRampToValueAtTime(
+          Math.max(0.0001, totalVolume * 0.88),
+          startTime + Math.max(attackTime + 0.005, duration)
+        );
         gainNode.gain.exponentialRampToValueAtTime(0.0001, startTime + duration + overlap);
         stopTime = startTime + duration + overlap + 0.02;
       }
     } else {
+      const attackTime = Math.min(0.005, duration * 0.1);
+      const sustainTime = startTime + Math.max(attackTime + 0.01, duration * 0.6);
       gainNode.gain.setValueAtTime(0.0001, startTime);
-      gainNode.gain.exponentialRampToValueAtTime(totalVolume, startTime + 0.005);
-      gainNode.gain.setValueAtTime(totalVolume, startTime + duration * 0.6);
+      gainNode.gain.exponentialRampToValueAtTime(totalVolume, startTime + attackTime);
+      gainNode.gain.exponentialRampToValueAtTime(
+        Math.max(0.0001, totalVolume * 0.7),
+        sustainTime
+      );
       gainNode.gain.exponentialRampToValueAtTime(
         0.0001,
-        startTime + duration * decayFactor
+        startTime + Math.max(attackTime + 0.02, duration * decayFactor)
       );
     }
 
@@ -708,11 +724,12 @@ class AudioEngine {
    * Stops the calibration tone
    */
   public stopCalibrationTone() {
-    if (this.calibrationGain && this.ctx) {
+    const currentGain = this.calibrationGain;
+    if (currentGain && this.ctx) {
       try {
         const now = this.ctx.currentTime;
-        this.calibrationGain.gain.setValueAtTime(this.calibrationGain.gain.value, now);
-        this.calibrationGain.gain.linearRampToValueAtTime(0.0001, now + 0.05);
+        currentGain.gain.setValueAtTime(currentGain.gain.value, now);
+        currentGain.gain.linearRampToValueAtTime(0.0001, now + 0.05);
       } catch {}
     }
 
@@ -720,7 +737,7 @@ class AudioEngine {
     this.calibrationOscs = [];
     this.calibrationGain = null;
 
-    if (currentOscs.length > 0) {
+    if (currentOscs.length > 0 || currentGain) {
       setTimeout(() => {
         for (const item of currentOscs) {
           try {
@@ -728,6 +745,9 @@ class AudioEngine {
             item.osc.disconnect();
           } catch {}
         }
+        try {
+          currentGain?.disconnect();
+        } catch {}
       }, 60);
     }
   }
@@ -1333,6 +1353,21 @@ class AudioEngine {
   }
 
   /**
+   * Plays multiple simultaneous chord notes
+   */
+  public playChord(
+    midis: number[],
+    startTime: number,
+    duration: number,
+    velocity: number,
+    settings: PlaybackSettings
+  ) {
+    for (const m of midis) {
+      this.playSingleNote(m, startTime, duration, velocity, settings);
+    }
+  }
+
+  /**
    * Plays a melody sequence of raw MIDI numbers
    */
   public playMidiSequence(
@@ -1380,6 +1415,29 @@ class AudioEngine {
     this.scheduleTimeout(() => {
       if (onFinish) onFinish();
     }, totalMs);
+  }
+
+  /**
+   * Plays a crisp synthesized metronome click for count-in and tempo pulse
+   */
+  public playMetronomeClick(time: number, isDownbeat: boolean, volume = 0.5) {
+    const ctx = this.getContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isDownbeat ? 1200 : 800, time);
+    osc.frequency.exponentialRampToValueAtTime(100, time + 0.035);
+
+    const actualVol = Math.min(1.0, volume * (isDownbeat ? 0.75 : 0.4));
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.exponentialRampToValueAtTime(actualVol, time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.035);
+
+    osc.connect(gain);
+    gain.connect(this.getMasterDestination());
+
+    osc.start(time);
+    osc.stop(time + 0.04);
   }
 
   /**

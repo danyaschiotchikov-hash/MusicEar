@@ -10,23 +10,25 @@ interface PianoVisualizerProps {
 const START_MIDI = 48;
 const END_MIDI = 72;
 
-export const PianoVisualizer: React.FC<PianoVisualizerProps> = ({
+const isBlackKey = (midi: number) => {
+  const note = midi % 12;
+  return [1, 3, 6, 8, 10].includes(note);
+};
+
+const PIANO_KEYS: { midi: number; isBlack: boolean }[] = [];
+for (let m = START_MIDI; m <= END_MIDI; m++) {
+  PIANO_KEYS.push({ midi: m, isBlack: isBlackKey(m) });
+}
+
+// Count white keys to calculate exact percentages for black keys positioning
+const WHITE_KEYS = PIANO_KEYS.filter((k) => !k.isBlack);
+
+export const PianoVisualizer: React.FC<PianoVisualizerProps> = React.memo(({
   activeMidis,
   revealedMidis = [],
   rootMidi,
 }) => {
-  const isBlackKey = (midi: number) => {
-    const note = midi % 12;
-    return [1, 3, 6, 8, 10].includes(note);
-  };
-
-  const keys: { midi: number; isBlack: boolean }[] = [];
-  for (let m = START_MIDI; m <= END_MIDI; m++) {
-    keys.push({ midi: m, isBlack: isBlackKey(m) });
-  }
-
-  // Count white keys to calculate exact percentages for black keys positioning
-  const whiteKeys = keys.filter((k) => !k.isBlack);
+  const whiteKeys = WHITE_KEYS;
 
   return (
     <div className="w-full bg-slate-950/60 border border-slate-800/80 rounded-2xl p-2.5 sm:p-3 shadow-inner">
@@ -114,4 +116,4 @@ export const PianoVisualizer: React.FC<PianoVisualizerProps> = ({
       </div>
     </div>
   );
-};
+});

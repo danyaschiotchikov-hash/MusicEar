@@ -36,13 +36,8 @@ import { ConstructionModeCard } from './components/ConstructionModeCard';
 import { TonalModeCard } from './components/TonalModeCard';
 import { ScaleDegreeModeCard } from './components/ScaleDegreeModeCard';
 import { ProgressionModeCard } from './components/ProgressionModeCard';
-import { MelodyHarmonizationModeCard } from './components/MelodyHarmonizationModeCard';
-import { HarmonizationStudio } from './components/HarmonizationStudio';
+import { MelodicDictationModeCard } from './components/MelodicDictationModeCard';
 import { PitchCalibrationCard } from './components/PitchCalibrationCard';
-import {
-  MelodyHarmonizationTemplate,
-  buildSATBForChord,
-} from './audio/melodyHarmonization';
 import { PlaybackStyleDirectionBar } from './components/PlaybackStyleDirectionBar';
 import { MarathonProgressBar } from './components/MarathonProgressBar';
 import { CelebrationEffects } from './components/CelebrationEffects';
@@ -58,7 +53,6 @@ import {
   generateScaleDegreeTask,
   ScaleDegreeTask,
 } from './audio/solfegeHelper';
-import { resolveTonalInterval } from './audio/tonalIntervalResolution';
 import { pickWeightedItem } from './utils/spacedRepetition';
 import { getVoicingsForDegree, findVoicingById } from './audio/tonalChords';
 import { realizeProgression, RealizedProgression, HarmonicProgressionTemplate, revoiceProgression } from './audio/harmonicProgressions';
@@ -100,6 +94,7 @@ export default function App() {
   // Stats persistence state & Auto-advance ref
   const [stats, setStats] = useState<AppStats>(DEFAULT_STATS);
   const autoAdvanceTimerRef = useRef<number | null>(null);
+  const isInitializedRef = useRef<boolean>(false);
 
   // App Settings & Modes
   const [settings, setSettings] = useState<PlaybackSettings>(DEFAULT_SETTINGS);
@@ -169,15 +164,9 @@ export default function App() {
   const [progressionActiveStepIndex, setProgressionActiveStepIndex] = useState<number>(-1);
   const [progressionActiveMidis, setProgressionActiveMidis] = useState<number[]>([]);
 
-  // Reference for anti-repetition item history in standard mode
-  const recentItemIdsRef = useRef<string[]>([]);
-  const degreeCadenceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  // Ensure application produces no automatic sounds on first load/visit
-  const isFirstAppLoadRef = useRef(true);
-
-  // Key Cadence playback for Tonal and Scale Degree modes
+  // Tonal Cadence Handler (Declared before mode handlers that use it)
   const handlePlayKeyCadence = useCallback(
-    (tonicNote: string, scaleMode: 'major' | 'minor', onAfterFinish?: () => void) => {
+    (tonicNote: string, scaleMode: 'major' | 'minor') => {
       audioEngine.stopAll();
       setIsPlaying(true);
       setStatusMessage({
@@ -205,15 +194,11 @@ export default function App() {
         },
         () => {
           setTonalActiveMidis([]);
-          if (onAfterFinish) {
-            onAfterFinish();
-          } else {
-            setIsPlaying(false);
-            setStatusMessage({
-              text: `Тональность ${tonicNote} ${scaleMode === 'major' ? 'мажор' : 'минор'} настроена.`,
-              type: 'idle',
-            });
-          }
+          setIsPlaying(false);
+          setStatusMessage({
+            text: `Тональность ${tonicNote} ${scaleMode === 'major' ? 'мажор' : 'минор'} настроена.`,
+            type: 'idle',
+          });
         }
       );
     },
@@ -222,90 +207,45 @@ export default function App() {
 
   // Scale Degree Handlers
   const handleNewDegreeTask = useCallback(
-    (forceCadence = false, overrideTwoNotes?: boolean, playAudio = true) => {
+    (forceCadence = false) => {
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
       }
-      if (degreeCadenceTimerRef.current) {
-        clearTimeout(degreeCadenceTimerRef.current);
-        degreeCadenceTimerRef.current = null;
-      }
       audioEngine.stopAll();
-      const effectiveTwoNotes = overrideTwoNotes !== undefined ? overrideTwoNotes : degreeIsTwoNotes;
       const task = generateScaleDegreeTask(
-        settings.degreeRootNote ?? settings.tonalRootNote ?? 'C',
-        settings.degreeScaleMode ?? settings.tonalScaleMode ?? 'major',
+        settings.tonalRootNote ?? 'C',
+        settings.tonalScaleMode ?? 'major',
         settings.degreeType ?? 'diatonic',
         stats,
         settings.spacedRepetitionEnabled ?? true,
-        effectiveTwoNotes
+        degreeIsTwoNotes
       );
       setDegreeTask(task);
-
-      if (!playAudio) {
-        setIsPlaying(false);
-        setStatusMessage({
-          text: `Тональность ${task.keyNameRu}. Нажмите «Слушать», чтобы начать.`,
-          type: 'idle',
-        });
-        return;
-      }
-
       setIsPlaying(true);
       setStatusMessage({
-        text: effectiveTwoNotes
-          ? `Слушайте: 2 ступени в тональности ${task.keyNameRu}...`
-          : `Слушайте: ступень в тональности ${task.keyNameRu}...`,
+        text: `Слушайте: ступень в тональности ${task.keyNameRu}...`,
         type: 'playing',
       });
-
-      const playNotes = (startTime: number) => {
-        const isArpeggio = settings.twoNotesStyle === 'arpeggio' || settings.style === 'arpeggio';
-        const balance = settings.twoNotesBalance ?? 0;
-        if (task.isTwoNotes && task.secondTargetMidi) {
-          audioEngine.playTwoNotes(
-            task.targetMidi,
-            task.secondTargetMidi,
-            startTime,
-            2.6,
-            1.25,
-            settings,
-            isArpeggio,
-            balance
-          );
-          window.setTimeout(() => setIsPlaying(false), isArpeggio ? 3200 : 2600);
-        } else {
-          audioEngine.playSingleNote(task.targetMidi, startTime, 2.4, 1.25, settings);
-          window.setTimeout(() => setIsPlaying(false), 2400);
-        }
-      };
 
       const now = audioEngine.getContext().currentTime + 0.05;
 
       // Check if tuning cadence should be played before task note (e.g. when forced on key change or cadence enabled)
       const playCadence = forceCadence || settings.cadenceBeforeTask === true;
       if (playCadence) {
-        // Play tonic cadence (D7 -> T) cleanly; once it resolves, pause musically 300ms, then play task notes
-        handlePlayKeyCadence(task.tonicNoteName, task.keyScaleMode, () => {
-          degreeCadenceTimerRef.current = setTimeout(() => {
-            const noteNow = audioEngine.getContext().currentTime + 0.05;
-            playNotes(noteNow);
-          }, 300);
-        });
+        // Play tonic cadence / chord first, then task note
+        handlePlayKeyCadence(task.tonicNoteName, task.keyScaleMode);
+        window.setTimeout(() => {
+          const noteNow = audioEngine.getContext().currentTime + 0.05;
+          audioEngine.playSingleNote(task.targetMidi, noteNow, 1.4, 1.25, settings);
+          window.setTimeout(() => setIsPlaying(false), 1400);
+        }, 1200);
       } else {
-        playNotes(now);
+        audioEngine.playSingleNote(task.targetMidi, now, 1.5, 1.25, settings);
+        window.setTimeout(() => setIsPlaying(false), 1500);
       }
     },
     [settings, stats, degreeIsTwoNotes, handlePlayKeyCadence]
-  );
-
-  const handleToggleDegreeTwoNotes = useCallback(
-    (val: boolean) => {
-      setDegreeIsTwoNotes(val);
-      handleNewDegreeTask(false, val);
-    },
-    [handleNewDegreeTask]
   );
 
   const handlePlayDegreeTaskNote = useCallback(() => {
@@ -313,51 +253,12 @@ export default function App() {
     audioEngine.stopAll();
     setIsPlaying(true);
     const now = audioEngine.getContext().currentTime + 0.05;
-    const isArpeggio = settings.twoNotesStyle === 'arpeggio' || settings.style === 'arpeggio';
-    const balance = settings.twoNotesBalance ?? 0;
     if (degreeTask.isTwoNotes && degreeTask.secondTargetMidi) {
-      if (degreeTask.revealed) {
-        // When answer is revealed in 2 sounds mode: resolve both sounds according to rules of interval resolution WITHOUT PAUSE
-        const resolution = resolveTonalInterval(
-          degreeTask.targetMidi,
-          degreeTask.secondTargetMidi,
-          degreeTask.tonicMidi,
-          degreeTask.keyNameRu ? degreeTask.keyNameRu.split(' ')[0] : degreeTask.tonicNoteName,
-          degreeTask.keyScaleMode === 'minor' ? 'minor' : 'major'
-        );
-
-        if (resolution && resolution.status === 'RESOLVED' && resolution.resolvedInterval) {
-          // Play initial interval (0.75s)
-          audioEngine.playChord([degreeTask.targetMidi, degreeTask.secondTargetMidi], now, 0.75, 1.2, settings);
-          // Play resolved interval immediately at now + 0.75s (no pause!)
-          const resolveTime = now + 0.75;
-          audioEngine.playChord(
-            [resolution.resolvedInterval.lowerVoice.midi, resolution.resolvedInterval.upperVoice.midi],
-            resolveTime,
-            1.3,
-            1.25,
-            settings
-          );
-          window.setTimeout(() => setIsPlaying(false), 2100);
-          return;
-        }
-      }
-
-      audioEngine.playTwoNotes(
-        degreeTask.targetMidi,
-        degreeTask.secondTargetMidi,
-        now,
-        2.6,
-        1.25,
-        settings,
-        isArpeggio,
-        balance
-      );
-      window.setTimeout(() => setIsPlaying(false), isArpeggio ? 3200 : 2600);
+      audioEngine.playChord([degreeTask.targetMidi, degreeTask.secondTargetMidi], now, 1.5, 1.25, settings);
     } else {
-      audioEngine.playSingleNote(degreeTask.targetMidi, now, 2.4, 1.25, settings);
-      window.setTimeout(() => setIsPlaying(false), 2400);
+      audioEngine.playSingleNote(degreeTask.targetMidi, now, 1.5, 1.25, settings);
     }
+    window.setTimeout(() => setIsPlaying(false), 1500);
   }, [degreeTask, settings]);
 
   const handlePlayDegreeResolution = useCallback(() => {
@@ -391,65 +292,26 @@ export default function App() {
   }, [degreeTask, settings]);
 
   const handleSelectDegreeAnswer = useCallback(
-    (selectedDegreeId: string, selectedSemitone?: number, keyMidi?: number) => {
+    (selectedDegreeId: string) => {
       if (!degreeTask || degreeTask.revealed) return;
 
-      const isTwoNotes = degreeTask.isTwoNotes && Boolean(degreeTask.secondDegreeId);
+      const isTwoNotes = degreeTask.isTwoNotes && degreeTask.secondDegreeId;
       const targetIds = isTwoNotes ? [degreeTask.id, degreeTask.secondDegreeId!] : [degreeTask.id];
       const currentGuessed = degreeTask.userAnswerIds || [];
 
-      // Calculate target semitones from tonic
-      const targetSemitones = [
-        ((degreeTask.targetMidi % 12) - (degreeTask.tonicMidi % 12) + 12) % 12,
-        ...(isTwoNotes && degreeTask.secondTargetMidi !== undefined
-          ? [((degreeTask.secondTargetMidi % 12) - (degreeTask.tonicMidi % 12) + 12) % 12]
-          : []),
-      ];
+      // Check if selected degree is one of the target degrees
+      if (targetIds.includes(selectedDegreeId)) {
+        if (currentGuessed.includes(selectedDegreeId)) return; // already guessed this one
 
-      // Match check: by ID or relative semitone offset
-      const isMatchById = targetIds.includes(selectedDegreeId);
-      const isMatchBySemitone = selectedSemitone !== undefined && targetSemitones.includes(selectedSemitone);
-      const isCorrectMatch = isMatchById || isMatchBySemitone;
-
-      let matchedTargetId = selectedDegreeId;
-      if (!isMatchById && isMatchBySemitone) {
-        const firstSemitone = ((degreeTask.targetMidi % 12) - (degreeTask.tonicMidi % 12) + 12) % 12;
-        if (selectedSemitone === firstSemitone) {
-          matchedTargetId = degreeTask.id;
-        } else if (degreeTask.secondDegreeId) {
-          matchedTargetId = degreeTask.secondDegreeId;
-        }
-      }
-
-      if (isCorrectMatch) {
-        if (currentGuessed.includes(matchedTargetId)) return; // already guessed this note
-
-        const updatedGuessed = [...currentGuessed, matchedTargetId];
+        const updatedGuessed = [...currentGuessed, selectedDegreeId];
         const allGuessed = targetIds.every((id) => updatedGuessed.includes(id));
 
         if (allGuessed) {
           const alreadyHadIncorrects = (degreeTask.incorrectAnswers && degreeTask.incorrectAnswers.length > 0);
 
           setDegreeTask((prev) =>
-            prev ? { ...prev, revealed: true, userAnswerIds: updatedGuessed, userAnswerId: matchedTargetId, isCorrect: !alreadyHadIncorrects } : null
+            prev ? { ...prev, revealed: true, userAnswerIds: updatedGuessed, userAnswerId: selectedDegreeId, isCorrect: !alreadyHadIncorrects } : null
           );
-
-          // Update marathon streak
-          if (!alreadyHadIncorrects) {
-            setDegreeMarathonStreak((prevStreak) => {
-              const nextStreak = prevStreak + 1;
-              setDegreeMarathonBestStreak((prevBest) => {
-                const newBest = Math.max(prevBest, nextStreak);
-                try {
-                  localStorage.setItem('solfege_degree_marathon_best', String(newBest));
-                } catch {
-                  // ignore
-                }
-                return newBest;
-              });
-              return nextStreak;
-            });
-          }
 
           setStats((prev) => {
             const itemStat = prev.items[degreeTask.id] || { tested: 0, correct: 0 };
@@ -477,52 +339,15 @@ export default function App() {
 
           const shouldResolve = settings.degreeAutoResolve !== false;
 
-          if (degreeTask.secondTargetMidi) {
-            // In 2-notes mode, resolve both sounds according to rules of interval resolution WITHOUT PAUSE!
+          if (shouldResolve) {
             audioEngine.stopAll();
             setIsPlaying(true);
             const now = audioEngine.getContext().currentTime + 0.05;
-
-            const resolution = resolveTonalInterval(
-              degreeTask.targetMidi,
-              degreeTask.secondTargetMidi,
-              degreeTask.tonicMidi,
-              degreeTask.keyNameRu ? degreeTask.keyNameRu.split(' ')[0] : degreeTask.tonicNoteName,
-              degreeTask.keyScaleMode === 'minor' ? 'minor' : 'major'
-            );
-
-            if (resolution && resolution.status === 'RESOLVED' && resolution.resolvedInterval) {
-              // 1. Initial 2 sounds
-              audioEngine.playChord([degreeTask.targetMidi, degreeTask.secondTargetMidi], now, 0.75, 1.2, settings);
-              // 2. Resolved interval starts immediately at now + 0.75s (no pause!)
-              const resolveTime = now + 0.75;
-              audioEngine.playChord(
-                [resolution.resolvedInterval.lowerVoice.midi, resolution.resolvedInterval.upperVoice.midi],
-                resolveTime,
-                1.3,
-                1.25,
-                settings
-              );
-
-              if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
-              autoAdvanceTimerRef.current = window.setTimeout(() => {
-                setIsPlaying(false);
-                handleNewDegreeTask();
-              }, 2250);
+            if (degreeTask.isTwoNotes && degreeTask.secondTargetMidi) {
+              audioEngine.playChord([degreeTask.targetMidi, degreeTask.secondTargetMidi], now, 0.75, 1.25, settings);
             } else {
-              // Stable interval, no resolution needed
-              audioEngine.playChord([degreeTask.targetMidi, degreeTask.secondTargetMidi], now, 1.1, 1.25, settings);
-              if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
-              autoAdvanceTimerRef.current = window.setTimeout(() => {
-                setIsPlaying(false);
-                handleNewDegreeTask();
-              }, 1400);
+              audioEngine.playSingleNote(degreeTask.targetMidi, now, 0.75, 1.25, settings);
             }
-          } else if (shouldResolve) {
-            audioEngine.stopAll();
-            setIsPlaying(true);
-            const now = audioEngine.getContext().currentTime + 0.05;
-            audioEngine.playSingleNote(degreeTask.targetMidi, now, 0.85, 1.25, settings);
 
             window.setTimeout(() => {
               const resSec = handlePlayDegreeResolution();
@@ -530,7 +355,7 @@ export default function App() {
               autoAdvanceTimerRef.current = window.setTimeout(() => {
                 handleNewDegreeTask();
               }, Math.max(800, resSec * 1000 + 400));
-            }, 850);
+            }, 750);
           } else {
             handlePlayDegreeTaskNote();
             if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
@@ -541,21 +366,25 @@ export default function App() {
         } else {
           // First note of 2-note mode guessed correctly
           setDegreeTask((prev) => (prev ? { ...prev, userAnswerIds: updatedGuessed } : null));
-          setStatusMessage({ text: '✓ Первый звук угадан! Найдите второй звук на клавиатуре.', type: 'correct' });
+          setStatusMessage({ text: 'Первый звук угадан! Найдите второй звук.', type: 'correct' });
 
-          const playedMidi = keyMidi ?? (selectedSemitone !== undefined ? degreeTask.tonicMidi + selectedSemitone : undefined);
-          if (playedMidi !== undefined) {
+          const semitoneFromId: Record<string, number> = {
+            'deg_I': 0, 'deg_bII': 1, 'deg_II': 2, 'deg_bIII': 3, 'deg_III': 4,
+            'deg_IV': 5, 'deg_bV': 6, 'deg_V': 7, 'deg_bVI': 8, 'deg_VI': 9,
+            'deg_bVII': 10, 'deg_VII': 11,
+          };
+          const offset = semitoneFromId[selectedDegreeId];
+          if (offset !== undefined) {
+            const guessedMidi = degreeTask.tonicMidi + offset;
             audioEngine.stopAll();
             setIsPlaying(true);
             const now = audioEngine.getContext().currentTime + 0.05;
-            audioEngine.playSingleNote(playedMidi, now, 0.75, 1.2, settings);
-            window.setTimeout(() => setIsPlaying(false), 750);
+            audioEngine.playSingleNote(guessedMidi, now, 0.7, 1.1, settings);
+            window.setTimeout(() => setIsPlaying(false), 700);
           }
         }
       } else {
-        // Wrong answer: reset marathon streak
-        setDegreeMarathonStreak(0);
-
+        // Wrong answer
         setDegreeTask((prev) => {
           if (!prev) return null;
           const currentIncorrects = prev.incorrectAnswers || [];
@@ -566,17 +395,24 @@ export default function App() {
           };
         });
 
-        const playedMidi = keyMidi ?? (selectedSemitone !== undefined ? degreeTask.tonicMidi + selectedSemitone : undefined);
-        if (playedMidi !== undefined) {
+        const semitoneFromId: Record<string, number> = {
+          'deg_I': 0, 'deg_bII': 1, 'deg_II': 2, 'deg_bIII': 3, 'deg_III': 4,
+          'deg_IV': 5, 'deg_bV': 6, 'deg_V': 7, 'deg_bVI': 8, 'deg_VI': 9,
+          'deg_bVII': 10, 'deg_VII': 11,
+        };
+
+        const offset = semitoneFromId[selectedDegreeId];
+        if (offset !== undefined) {
+          const guessedMidi = degreeTask.tonicMidi + offset;
           audioEngine.stopAll();
           setIsPlaying(true);
           const now = audioEngine.getContext().currentTime + 0.05;
-          audioEngine.playSingleNote(playedMidi, now, 0.65, 1.1, settings);
-          window.setTimeout(() => setIsPlaying(false), 650);
+          audioEngine.playSingleNote(guessedMidi, now, 0.7, 1.1, settings);
+          window.setTimeout(() => setIsPlaying(false), 700);
         }
 
         setStatusMessage({
-          text: 'Неверно! Послушайте этот звук и попробуйте другую клавишу.',
+          text: 'Неверно! Попробуйте другую ступень.',
           type: 'wrong',
         });
       }
@@ -593,18 +429,6 @@ export default function App() {
       setIsDroneActive(true);
     }
   }, [isDroneActive, degreeTask, settings]);
-
-  const handleResetDegreeMarathon = useCallback(() => {
-    setDegreeMarathonStreak(0);
-  }, []);
-
-  const handleSetTonalActiveMidis = useCallback((midis: number[]) => {
-    setTonalActiveMidis(midis);
-  }, []);
-
-  const handleOpenProgressionCatalog = useCallback(() => {
-    setIsProgressionCatalogOpen(true);
-  }, []);
 
   // Collapsible Left Drawer State
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState(false);
@@ -654,6 +478,7 @@ export default function App() {
         setActiveItemIds(loadedItemIds);
         setMode(savedState.mode);
         setStats(savedStats);
+        isInitializedRef.current = true;
       });
       // Preload Salamander samples by default (deferred to avoid blocking initial render)
       if (savedState.settings.timbre === 'salamander') {
@@ -686,8 +511,9 @@ export default function App() {
     }
   }, []);
 
-  // 2. Persist Settings to IndexedDB
+  // 2. Persist Settings to IndexedDB (guarded so defaults don't overwrite user's saved state on initial render)
   useEffect(() => {
+    if (!isInitializedRef.current) return;
     saveAppState({
       settings,
       activeCategories,
@@ -774,7 +600,7 @@ export default function App() {
   );
 
   // Tonal Mode Handlers
-  const handleNewTonalTask = useCallback((playAudio = true) => {
+  const handleNewTonalTask = useCallback(() => {
     audioEngine.stopAll();
     const task = generateSmartVoicingTask(
       settings.tonalRootNote ?? 'C',
@@ -787,16 +613,6 @@ export default function App() {
       settings.spacedRepetitionEnabled ?? true
     );
     setTonalTask(task);
-
-    if (!playAudio) {
-      setIsPlaying(false);
-      setStatusMessage({
-        text: 'Тональность настроена. Нажмите «Слушать», чтобы воспроизвести созвучие.',
-        type: 'idle',
-      });
-      return;
-    }
-
     setIsPlaying(true);
     setStatusMessage({
       text: `Слушайте: базовая нота ${task.baseNoteName} и созвучие...`,
@@ -956,7 +772,7 @@ export default function App() {
   }, []);
 
   // Progression Mode Handlers
-  const handleNewProgressionTask = useCallback((playAudio = true) => {
+  const handleNewProgressionTask = useCallback(() => {
     audioEngine.stopAll();
     const task = realizeProgression(
       undefined,
@@ -972,16 +788,6 @@ export default function App() {
     setProgressionTask(revoiced);
     setProgressionActiveStepIndex(-1);
     setProgressionActiveMidis([]);
-
-    if (!playAudio) {
-      setIsPlaying(false);
-      setStatusMessage({
-        text: `Оборот: «${revoiced.template.nameRu}» (${revoiced.keyNameRu}). Нажмите «Слушать».`,
-        type: 'idle',
-      });
-      return;
-    }
-
     setIsPlaying(true);
     setStatusMessage({
       text: `Слушайте: оборот в тональности ${revoiced.keyNameRu}...`,
@@ -1001,102 +807,6 @@ export default function App() {
       }
     );
   }, [settings]);
-
-  const handleSelectProgressionTemplate = useCallback(
-    (templateId: string) => {
-      audioEngine.stopAll();
-      const task = realizeProgression(
-        templateId,
-        settings.progressionRootNote ?? settings.tonalRootNote ?? 'C',
-        settings.tonalScaleMode ?? 'major',
-        settings.progressionCategories ?? 'all'
-      );
-      const revoiced = revoiceProgression(
-        task,
-        settings.progressionSpacing ?? 'original',
-        settings.progressionMelodicPosition ?? 'original'
-      );
-      setProgressionTask(revoiced);
-      setProgressionActiveStepIndex(-1);
-      setProgressionActiveMidis([]);
-      setIsPlaying(true);
-      setStatusMessage({
-        text: `Оборот: «${revoiced.template.nameRu}» (${revoiced.keyNameRu})`,
-        type: 'playing',
-      });
-      audioEngine.playProgressionTask(
-        revoiced,
-        settings,
-        (stepIdx, midis) => {
-          setProgressionActiveStepIndex(stepIdx);
-          setProgressionActiveMidis(midis);
-        },
-        () => {
-          setProgressionActiveStepIndex(-1);
-          setProgressionActiveMidis([]);
-          setIsPlaying(false);
-        }
-      );
-    },
-    [settings]
-  );
-
-  const handlePlayHarmonizationMelodyOnly = useCallback(
-    (template: MelodyHarmonizationTemplate) => {
-      audioEngine.stopAll();
-      setIsPlaying(true);
-      const notes = template.sopranoMelody.map((s) => s.midi);
-      audioEngine.playMidiSequence(notes, 0.55 / settings.tempo, settings, () => {
-        setIsPlaying(false);
-      });
-    },
-    [settings]
-  );
-
-  const handlePlayHarmonizationSATB = useCallback(
-    (template: MelodyHarmonizationTemplate, chordSequence: string[]) => {
-      audioEngine.stopAll();
-      setIsPlaying(true);
-
-      const stepsData: [number, number, number, number][] = template.sopranoMelody.map((s, idx) => {
-        const chordId = chordSequence[idx] || s.allowedChordIds[0];
-        return buildSATBForChord(s.midi, chordId, template.keyRootNote, template.scaleMode);
-      });
-
-      let currentStep = 0;
-      const playStepSeq = () => {
-        if (currentStep >= stepsData.length) {
-          setIsPlaying(false);
-          return;
-        }
-        const satb = stepsData[currentStep];
-        audioEngine.playProgressionStep(satb, settings, () => {
-          currentStep++;
-          setTimeout(playStepSeq, 100);
-        });
-      };
-
-      playStepSeq();
-    },
-    [settings]
-  );
-
-  const handlePlayStepSATB = useCallback(
-    (
-      sopranoMidi: number,
-      chordId: string,
-      keyRoot: string,
-      scaleMode: 'major' | 'minor'
-    ) => {
-      audioEngine.stopAll();
-      setIsPlaying(true);
-      const satb = buildSATBForChord(sopranoMidi, chordId, keyRoot, scaleMode);
-      audioEngine.playProgressionStep(satb, settings, () => {
-        setIsPlaying(false);
-      });
-    },
-    [settings]
-  );
 
   const handleProgressionReveal = useCallback(() => {
     setProgressionTask((prev) => (prev ? { ...prev, revealed: true } : null));
@@ -1224,7 +934,7 @@ export default function App() {
   );
 
   // New Question (Immediately interruptible on click!)
-  const handleNewTask = useCallback((playAudio = true) => {
+  const handleNewTask = useCallback(() => {
     // Clear any pending auto advance timer
     if (autoAdvanceTimerRef.current) {
       clearTimeout(autoAdvanceTimerRef.current);
@@ -1235,17 +945,17 @@ export default function App() {
     audioEngine.stopAll();
 
     if (mode === 'degree') {
-      handleNewDegreeTask(false, undefined, playAudio);
+      handleNewDegreeTask();
       return;
     }
 
     if (mode === 'tonal') {
-      handleNewTonalTask(playAudio);
+      handleNewTonalTask();
       return;
     }
 
     if (mode === 'progression') {
-      handleNewProgressionTask(playAudio);
+      handleNewProgressionTask();
       return;
     }
 
@@ -1262,15 +972,8 @@ export default function App() {
       pool,
       (i) => i.id,
       stats,
-      settings.spacedRepetitionEnabled ?? true,
-      recentItemIdsRef.current
+      settings.spacedRepetitionEnabled ?? true
     );
-
-    // Save chosen item to anti-repetition history
-    recentItemIdsRef.current.push(randomItem.id);
-    if (recentItemIdsRef.current.length > 5) {
-      recentItemIdsRef.current.shift();
-    }
 
     // Determine direction deterministically for this task
     let taskDirection: 'up' | 'down' = 'up';
@@ -1327,15 +1030,6 @@ export default function App() {
     setCurrentTask(newTask);
     setLastWrongAnswer(null);
 
-    if (!playAudio) {
-      setIsPlaying(false);
-      setStatusMessage({
-        text: 'Нажмите «Слушать» или «Новый звук», чтобы начать тренировку',
-        type: 'idle',
-      });
-      return;
-    }
-
     if (mode === 'marathon') {
       setStatusMessage({
         text: getRandomQuote(),
@@ -1365,7 +1059,7 @@ export default function App() {
       audioEngine.stopDrone();
       playCurrentTask(newTask);
     }
-  }, [activeItemIds, resolveRootMidi, settings, mode, playCurrentTask, currentTask, stats, handleNewDegreeTask, handleNewTonalTask, handleNewProgressionTask]);
+  }, [activeItemIds, resolveRootMidi, settings, mode, playCurrentTask]);
 
   // Replay (Interrupts any ongoing playback immediately!)
   const handleReplay = useCallback((overrideStyle?: 'harmonic' | 'arpeggio') => {
@@ -1471,7 +1165,7 @@ export default function App() {
         mode === 'oral' && targetDir === 'down'
       );
     }
-  }, [currentTask, mode, settings, constructionStepCount, handlePlayTonalChordOnly, handleReplayTonalAll, handleReplayProgressionTask]);
+  }, [currentTask, mode, settings, constructionStepCount, handlePlayDegreeTaskNote, handlePlayTonalChordOnly, handleReplayProgressionTask]);
 
   // Audio Comparison handler: plays a specific item from the same root tone and direction
   const handlePlayComparison = useCallback(
@@ -1519,21 +1213,13 @@ export default function App() {
     setSettings((prev) => {
       const updated = { ...prev, ...newSettings };
       
-      if (
-        'progressionRootNote' in newSettings ||
-        'tonalScaleMode' in newSettings ||
-        'progressionSpacing' in newSettings ||
-        'progressionMelodicPosition' in newSettings
-      ) {
+      if ('progressionSpacing' in newSettings || 'progressionMelodicPosition' in newSettings) {
         setProgressionTask((prevProg) => {
           if (!prevProg) return null;
-          const newRoot = updated.progressionRootNote ?? updated.tonalRootNote ?? prevProg.tonicNoteName;
-          const newMode = updated.tonalScaleMode ?? prevProg.scaleMode;
           const restoredTask = realizeProgression(
             prevProg.template.id,
-            newRoot,
-            newMode,
-            updated.progressionCategories ?? 'all'
+            prevProg.tonicNoteName,
+            prevProg.scaleMode
           );
           return revoiceProgression(
             restoredTask,
@@ -1878,10 +1564,6 @@ export default function App() {
 
   const handleSwitchMode = useCallback((newMode: TrainingMode) => {
     if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
-    if (degreeCadenceTimerRef.current) {
-      clearTimeout(degreeCadenceTimerRef.current);
-      degreeCadenceTimerRef.current = null;
-    }
     audioEngine.stopAll();
     audioEngine.stopDrone();
     setIsPlaying(false);
@@ -1898,34 +1580,21 @@ export default function App() {
   useEffect(() => {
     audioEngine.stopAll();
     audioEngine.stopCalibrationTone();
-    if (degreeCadenceTimerRef.current) {
-      clearTimeout(degreeCadenceTimerRef.current);
-      degreeCadenceTimerRef.current = null;
-    }
     if (mode !== 'construction' && mode !== 'degree') {
       audioEngine.stopDrone();
       setIsDroneActive(false);
     }
-    const isInitialLoad = isFirstAppLoadRef.current;
-    const shouldPlaySound = !isInitialLoad;
-
     if (mode === 'degree') {
-      handleNewDegreeTask(true, undefined, shouldPlaySound);
+      handleNewDegreeTask();
     }
     if (mode === 'tonal' && !tonalTask) {
-      handleNewTonalTask(shouldPlaySound);
+      handleNewTonalTask();
     }
     if (mode === 'progression' && !progressionTask) {
-      handleNewProgressionTask(shouldPlaySound);
+      handleNewProgressionTask();
     }
     if ((mode === 'standard' || mode === 'marathon') && !currentTask) {
-      handleNewTask(shouldPlaySound);
-    }
-
-    if (isFirstAppLoadRef.current) {
-      window.setTimeout(() => {
-        isFirstAppLoadRef.current = false;
-      }, 500);
+      handleNewTask();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
@@ -1984,45 +1653,20 @@ export default function App() {
   return (
     <div className={`min-h-screen ${themeVariantClass} flex flex-col items-center justify-start p-2 sm:p-4 select-none font-sans transition-colors duration-150`}>
       <div 
-        className={`w-full ${mode === 'tonal' || mode === 'progression' ? 'max-w-6xl' : 'max-w-5xl'} flex flex-col gap-2.5 sm:gap-3`}
+        className={`w-full ${mode === 'tonal' || mode === 'progression' || mode === 'dictation' ? 'max-w-6xl' : 'max-w-5xl'} flex flex-col gap-2.5 sm:gap-3`}
       >
-        {/* Top Navigation Bar: Settings Drawer Button + Title + Statistics Widget at the VERY TOP */}
-        <header className="w-full flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800/80 rounded-2xl px-3 py-2 shadow-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {/* Settings Trigger */}
-            <button
-              onClick={() => setIsLeftDrawerOpen(true)}
-              className="flex items-center justify-center p-2 sm:p-2.5 bg-slate-950/80 hover:bg-slate-800 active:scale-95 text-slate-200 border border-slate-800 rounded-xl transition cursor-pointer shrink-0 shadow-xs"
-              title="Настройки тренажера"
-              aria-label="Настройки"
-            >
-              <SlidersHorizontal className="w-4 h-4 text-indigo-400" />
-            </button>
-
-            <div className="flex flex-col min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs sm:text-sm font-bold text-slate-100 tracking-tight truncate">
-                  Сольфеджио & Гармония
-                </span>
-                <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.2 rounded-md bg-indigo-500/20 text-indigo-300 font-mono font-semibold border border-indigo-500/30">
-                  PRO
-                </span>
-              </div>
-              <span className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-                Слуховой тренажёр
-              </span>
-            </div>
-          </div>
-
-          {/* Statistics Counter Widget at the VERY top */}
-          <StatsCounterWidget
-            stats={stats}
-            onClick={() => setIsStatsModalOpen(true)}
-          />
-        </header>
-
-        {/* Training Mode Switcher Bar */}
+        {/* Top Control Bar: Left Settings Drawer Trigger + Theme Toggle + Mode Switcher */}
         <div className="w-full flex items-center gap-2">
+          {/* Collapsible Left Settings Drawer Button Outside General Cloud */}
+          <button
+            onClick={() => setIsLeftDrawerOpen(true)}
+            className="flex items-center justify-center p-2.5 bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-slate-200 border border-slate-800/80 rounded-xl transition cursor-pointer shrink-0 shadow-xs"
+            title="Настройки тренажера"
+            aria-label="Настройки"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+
           {/* General Cloud Container for Mode Switcher */}
           <div className="flex-1 bg-slate-900/90 border border-slate-800/80 rounded-xl p-1.5 flex items-center justify-between gap-1.5 shadow-xs">
             {/* Training Mode Switcher Tabs */}
@@ -2093,16 +1737,16 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => handleSwitchMode('harmonization')}
+              onClick={() => handleSwitchMode('dictation')}
               className={`flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 sm:px-2 rounded-md text-[11px] sm:text-xs font-semibold transition cursor-pointer whitespace-nowrap min-w-0 ${
-                mode === 'harmonization'
+                mode === 'dictation'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
-              title="Гармонизация мелодии (подбор аккордов к мелодии)"
+              title="Мелодический диктант (развитие мелодического слуха и подбор на слух)"
             >
               <ListMusic className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden lg:inline">Гармонизация</span>
+              <span className="hidden lg:inline">Диктант</span>
             </button>
 
             <button
@@ -2122,7 +1766,7 @@ export default function App() {
       </div>
 
         {/* Quick Sets Bar */}
-        {mode !== 'tonal' && mode !== 'progression' && mode !== 'pitch_memory' && mode !== 'harmonization' && mode !== 'degree' && (
+        {mode !== 'tonal' && mode !== 'progression' && mode !== 'pitch_memory' && mode !== 'dictation' && mode !== 'degree' && (
           <div className="w-full">
             <CategoryChips
               selectedCategories={selectedQuickCategories}
@@ -2178,7 +1822,6 @@ export default function App() {
               >
                 {statusMessage.type === 'correct' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
                 {statusMessage.type === 'wrong' && <XCircle className="w-4 h-4 text-rose-400 shrink-0" />}
-                {(statusMessage.type as string) === 'playing' && <Volume2 className="w-4 h-4 text-indigo-400 shrink-0 animate-bounce" />}
                 <span className="truncate">{statusMessage.text}</span>
               </div>
             </motion.div>
@@ -2186,7 +1829,7 @@ export default function App() {
         </AnimatePresence>
 
         {/* Primary Interactive Training Zone with Anti-Slop Smooth Bezier Transitions */}
-        <main className={`w-full ${mode === 'pitch_memory' ? 'pb-4' : (mode === 'progression' ? 'pb-16 sm:pb-20' : (mode === 'standard' || mode === 'marathon' ? 'pb-24 sm:pb-28' : 'pb-36 sm:pb-40'))}`}>
+        <main className={`w-full ${mode === 'pitch_memory' ? 'pb-4' : (mode === 'standard' || mode === 'marathon' ? 'pb-24 sm:pb-28' : 'pb-36 sm:pb-40')}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={mode}
@@ -2234,9 +1877,9 @@ export default function App() {
                   degreeMarathonStreak={degreeMarathonStreak}
                   degreeMarathonBestStreak={degreeMarathonBestStreak}
                   isNewRecord={degreeMarathonStreak > 0 && degreeMarathonStreak === degreeMarathonBestStreak}
-                  onResetMarathon={handleResetDegreeMarathon}
+                  onResetMarathon={() => setDegreeMarathonStreak(0)}
                   isTwoNotes={degreeIsTwoNotes}
-                  onToggleTwoNotes={handleToggleDegreeTwoNotes}
+                  onToggleTwoNotes={setDegreeIsTwoNotes}
                 />
               )}
 
@@ -2260,7 +1903,9 @@ export default function App() {
                   onReveal={handleTonalReveal}
                   onSettingsChange={handleUpdateSettings}
                   onPlayCadence={handlePlayKeyCadence}
-                  onVisualNotes={handleSetTonalActiveMidis}
+                  onVisualNotes={(midis) => {
+                    setTonalActiveMidis(midis);
+                  }}
                   onPreviewDegree={handlePreviewTonalDegree}
                   onNewTask={handleNewTonalTask}
                   onReplay={handlePlayTonalChordOnly}
@@ -2283,15 +1928,15 @@ export default function App() {
                   onSettingsChange={handleUpdateSettings}
                   onPlayCadence={handlePlayKeyCadence}
                   onReveal={handleProgressionReveal}
-                  onOpenProgressionCatalog={handleOpenProgressionCatalog}
-                  onSelectSpecificProgression={handleSelectProgressionTemplate}
+                  onOpenProgressionCatalog={() => setIsProgressionCatalogOpen(true)}
                 />
               )}
 
-              {mode === 'harmonization' && (
-                <HarmonizationStudio
+              {mode === 'dictation' && (
+                <MelodicDictationModeCard
                   settings={settings}
                   onSettingsChange={handleUpdateSettings}
+                  onPlayCadence={handlePlayKeyCadence}
                 />
               )}
 
@@ -2307,7 +1952,7 @@ export default function App() {
       </div>
 
       {/* Fixed Bottom Action Dock (Always pinned in one place at the bottom of the screen) */}
-      {mode !== 'pitch_memory' && mode !== 'degree' && mode !== 'harmonization' && (
+      {mode !== 'pitch_memory' && mode !== 'degree' && mode !== 'dictation' && (
         <div className="fixed bottom-0 left-0 right-0 z-30 pointer-events-none flex justify-center p-2.5 sm:p-4 bg-gradient-to-t from-slate-950 via-slate-950/90 to-transparent pt-6 fixed-bottom-dock">
           <div className="w-full max-w-xl pointer-events-auto flex flex-col gap-1.5">
             {/* Row 1: "Показать ответ" / "Проверить построение" in Oral, Construction, and Tonal modes */}
@@ -2362,6 +2007,9 @@ export default function App() {
                     <span>Слушать построенное</span>
                   </button>
                 )}
+
+                {/* Spacer aligning with Repeat Harmonic below */}
+                <div className="w-11 sm:w-12 shrink-0 pointer-events-none" />
 
                 {/* Step-by-Step Add Note Button */}
                 <button
@@ -2464,7 +2112,7 @@ export default function App() {
             <div className="w-full flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => handleNewTask()}
+                onClick={handleNewTask}
                 className="flex-1 h-11 sm:h-12 flex items-center justify-center gap-2 px-4 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white font-semibold text-xs sm:text-sm rounded-lg shadow-sm border border-indigo-500 transition cursor-pointer"
                 title="Новое задание (Горячая клавиша: N)"
               >

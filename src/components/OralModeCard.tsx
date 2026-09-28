@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CurrentTask, PlaybackSettings } from '../types';
 import { getConstructionBreakdown, getCharacteristicResolution } from '../audio/solfegeHelper';
 import { ResolutionSchemeView, ResolutionVoiceRow } from './ResolutionSchemeView';
 import { getCardPaletteClasses } from '../utils/cardPalettes';
+import { audioEngine } from '../audio/audioEngine';
 import {
   HelpCircle,
   ArrowRight,
@@ -15,6 +16,7 @@ import {
   RotateCcw,
   CheckCircle2,
   Eye,
+  ListMusic,
 } from 'lucide-react';
 
 interface OralModeCardProps {
@@ -24,12 +26,14 @@ interface OralModeCardProps {
   onReplay?: () => void;
 }
 
-export const OralModeCard: React.FC<OralModeCardProps> = ({
+export const OralModeCard: React.FC<OralModeCardProps> = React.memo(({
   currentTask,
   settings,
   onReveal,
   onReplay,
 }) => {
+  const [activeVoiceIdx, setActiveVoiceIdx] = useState<number | null>(null);
+
   const item = currentTask?.item;
   const rootNoteName = currentTask?.rootNoteName ?? 'C';
   const revealed = currentTask?.revealed ?? false;
@@ -43,6 +47,30 @@ export const OralModeCard: React.FC<OralModeCardProps> = ({
     }
     return getConstructionBreakdown(item, currentTask.rootMidi, direction, rootNoteName);
   }, [currentTask, item, direction, rootNoteName]);
+
+  const handlePlayVoice = (midi: number, idx: number) => {
+    if (!settings) return;
+    audioEngine.stopAll();
+    setActiveVoiceIdx(idx);
+    const now = audioEngine.getContext().currentTime + 0.02;
+    audioEngine.playSingleNote(midi, now, 0.9, 1.25, settings);
+    setTimeout(() => setActiveVoiceIdx(null), 900);
+  };
+
+  const handlePlayVoicesSequentially = () => {
+    if (!settings || breakdown.notesMidi.length === 0) return;
+    audioEngine.stopAll();
+    const midis = direction === 'down' ? [...breakdown.notesMidi].reverse() : breakdown.notesMidi;
+    const stepDur = 0.38 / (settings.tempo || 1.0);
+    const now = audioEngine.getContext().currentTime + 0.05;
+
+    midis.forEach((m, i) => {
+      audioEngine.playSingleNote(m, now + i * stepDur, stepDur * 1.3, 1.2, settings);
+      setTimeout(() => setActiveVoiceIdx(i), i * stepDur * 1000);
+    });
+
+    setTimeout(() => setActiveVoiceIdx(null), midis.length * stepDur * 1000 + 400);
+  };
 
   // Compute characteristic interval resolution if applicable
   const charResolution = useMemo(() => {
@@ -158,6 +186,14 @@ export const OralModeCard: React.FC<OralModeCardProps> = ({
                         )}
                       </div>
                     ) : null}
+
+                    {/* Mnemonic Ear Hook Banner for Instant Association */}
+                    {item.mnemonicHook && (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs font-medium mt-1">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>Попевка на слух: <strong className="font-semibold text-white">{item.mnemonicHook}</strong></span>
+                      </div>
+                    )}
                   </div>
 
               {/* Characteristic Interval Resolution Vertical Scheme */}
@@ -208,31 +244,57 @@ export const OralModeCard: React.FC<OralModeCardProps> = ({
                   {breakdown.noteNames.length > 0 && (() => {
                     const zipped = breakdown.noteNames.map((note, i) => ({
                       note,
+                      midi: breakdown.notesMidi[i],
                       label: breakdown.degreeLabels?.[i] || `${i + 1}`,
                       isRoot: i === 0,
+                      originalIdx: i,
                     }));
                     const itemsToRender = direction === 'up' ? [...zipped].reverse() : zipped;
 
                     return (
-                      <div className="flex flex-col items-center gap-1 w-full max-w-sm mx-auto">
+                      <div className="flex flex-col items-center gap-1.5 w-full max-w-sm mx-auto">
+                        <div className="flex items-center justify-between w-full text-[11px] text-slate-400 font-medium px-1">
+                          <span>Звуки (нажмите, чтобы услышать отдельно):</span>
+                          {itemsToRender.length > 1 && (
+                            <button
+                              onClick={handlePlayVoicesSequentially}
+                              className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-500/40 text-indigo-300 text-[10px] font-semibold transition cursor-pointer active:scale-95"
+                              title="Прослушать звуки созвучия по очереди для тренировки гармонического слуха"
+                            >
+                              <Volume2 className="w-3 h-3 text-indigo-400" />
+                              <span>Разложить снизу вверх</span>
+                            </button>
+                          )}
+                        </div>
+
                         {itemsToRender.map((itm, idx) => {
                           const isSpecial = itm.label.includes('♭') || itm.label.includes('♯') || itm.label.includes('♮');
+                          const isCurrentlyPlaying = activeVoiceIdx === itm.originalIdx;
                           return (
                             <div
                               key={idx}
-                              className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg font-mono text-xs border transition-all ${
-                                isSpecial
+                              onClick={() => itm.midi && handlePlayVoice(itm.midi, itm.originalIdx)}
+                              className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg font-mono text-xs border transition-all cursor-pointer hover:border-indigo-400 active:scale-[0.99] ${
+                                isCurrentlyPlaying
+                                  ? 'bg-indigo-600/30 border-indigo-400 ring-1 ring-indigo-400'
+                                  : isSpecial
                                   ? 'bg-slate-900/90 text-slate-100 border-indigo-500/40 font-semibold'
                                   : itm.isRoot
                                   ? 'bg-amber-950/40 text-amber-200 border-amber-800/40 font-semibold'
                                   : 'bg-slate-900/60 text-slate-200 border-slate-800/80'
                               }`}
+                              title="Нажмите, чтобы прослушать этот звук отдельно"
                             >
-                              <span className={`${isSpecial ? 'text-indigo-300' : itm.isRoot ? 'text-amber-400' : 'text-slate-400'} text-xs font-mono font-medium`}>
-                                {itm.label}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <Volume2 className={`w-3 h-3 ${isCurrentlyPlaying ? 'text-indigo-300 animate-bounce' : 'text-slate-500'}`} />
+                                <span className={`${isSpecial ? 'text-indigo-300' : itm.isRoot ? 'text-amber-400' : 'text-slate-400'} text-xs font-mono font-medium`}>
+                                  {itm.label}
+                                </span>
+                              </div>
                               <span className={`min-w-[32px] h-6 px-2 flex items-center justify-center rounded border text-xs font-bold font-mono ${
-                                isSpecial
+                                isCurrentlyPlaying
+                                  ? 'bg-indigo-600 text-white border-indigo-400'
+                                  : isSpecial
                                   ? 'bg-slate-800 border-indigo-500/50 text-indigo-200'
                                   : itm.isRoot
                                   ? 'bg-amber-950/70 border-amber-500/40 text-amber-200'
@@ -264,5 +326,5 @@ export const OralModeCard: React.FC<OralModeCardProps> = ({
     </AnimatePresence>
     </div>
   );
-};
+});
 

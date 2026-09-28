@@ -53,34 +53,30 @@ export function useMarathon(playFanfare?: (settings: PlaybackSettings) => void) 
             streakCount: next,
           });
           if (playFanfare) playFanfare(settings);
+        } else if (next > marathonBestStreak && next >= 5 && next % 5 === 0) {
+          setCelebrationState({
+            active: true,
+            type: 'new_record',
+            streakCount: next,
+          });
+          if (playFanfare) playFanfare(settings);
         }
 
-        setMarathonBestStreak((best) => {
-          if (next > best) {
-            setIsNewRecord(true);
-            if (next >= 5 && next % 5 === 0 && next % 10 !== 0) {
-              setCelebrationState({
-                active: true,
-                type: 'new_record',
-                streakCount: next,
-              });
-              if (playFanfare) playFanfare(settings);
-            }
-            setTimeout(() => setIsNewRecord(false), 3000);
-            try {
-              localStorage.setItem('solfege_marathon_best_streak', String(next));
-            } catch {
-              // Ignore persistence errors
-            }
-            return next;
+        if (next > marathonBestStreak) {
+          setMarathonBestStreak(next);
+          setIsNewRecord(true);
+          setTimeout(() => setIsNewRecord(false), 3000);
+          try {
+            localStorage.setItem('solfege_marathon_best_streak', String(next));
+          } catch {
+            // Ignore persistence errors
           }
-          return best;
-        });
+        }
 
         return next;
       });
     },
-    [playFanfare]
+    [playFanfare, marathonBestStreak]
   );
 
   const handleWrongMarathonAnswer = useCallback(() => {

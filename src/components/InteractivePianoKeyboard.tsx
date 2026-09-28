@@ -24,7 +24,7 @@ interface KeyData {
   octave: number;
 }
 
-export const InteractivePianoKeyboard: React.FC<InteractivePianoKeyboardProps> = ({
+export const InteractivePianoKeyboard: React.FC<InteractivePianoKeyboardProps> = React.memo(({
   settings,
   baseMidi,
   chordMidis,
@@ -174,4 +174,4 @@ export const InteractivePianoKeyboard: React.FC<InteractivePianoKeyboardProps> =
       </div>
     </div>
   );
-};
+});

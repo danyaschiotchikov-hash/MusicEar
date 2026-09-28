@@ -216,7 +216,7 @@ function getButtonSubLabel(item: MusicItem): string | null {
   return null;
 }
 
-const AnswerGridComponent: React.FC<AnswerGridProps> = ({
+export const AnswerGrid: React.FC<AnswerGridProps> = React.memo(({
   activeItemIds,
   currentTask,
   onSelectAnswer,
@@ -707,6 +707,4 @@ const AnswerGridComponent: React.FC<AnswerGridProps> = ({
       </section>
     </div>
   );
-};
-
-export const AnswerGrid = React.memo(AnswerGridComponent);
+});
