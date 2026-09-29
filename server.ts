@@ -148,6 +148,113 @@ async function startServer() {
     });
   });
 
+  // --- Singing Stats / Obsidian Sync ---
+  const SINGING_STATS_MD = path.join(process.cwd(), 'SINGING_STATS.md');
+  const SINGING_STATS_JSON = path.join(process.cwd(), 'data', 'singing_stats.json');
+
+  function initSingingFiles() {
+    try {
+      const dataDir = path.dirname(SINGING_STATS_JSON);
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+      if (!fs.existsSync(SINGING_STATS_JSON)) {
+        fs.writeFileSync(SINGING_STATS_JSON, '[]', 'utf-8');
+      }
+
+      if (!fs.existsSync(SINGING_STATS_MD)) {
+        const header = `# 🎤 Журнал интонирования (Singing Practice Journal)
+
+Этот файл содержит автоматическую статистику пения построенных интервалов и аккордов для последующего импорта в Obsidian.
+
+| Дата и время | Опорный тон | Направление | Элемент | Звуки | Оценка | Баллы |
+| :--- | :---: | :---: | :--- | :--- | :---: | :---: |\n`;
+        fs.writeFileSync(SINGING_STATS_MD, header, 'utf-8');
+      }
+    } catch (err) {
+      console.error('Failed to initialize singing stats files:', err);
+    }
+  }
+
+  app.post('/api/singing-stats', (req, res) => {
+    try {
+      const { rootNote, direction, itemName, notes, ratingText, ratingValue } = req.body;
+
+      if (!rootNote || !direction || !itemName) {
+        return res.status(400).json({ error: 'Missing required fields' });
+      }
+
+      initSingingFiles();
+
+      const now = new Date();
+      const pad = (num: number) => String(num).padStart(2, '0');
+      const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+      let statsList = [];
+      try {
+        if (fs.existsSync(SINGING_STATS_JSON)) {
+          statsList = JSON.parse(fs.readFileSync(SINGING_STATS_JSON, 'utf-8'));
+        }
+      } catch (e) {
+        console.error('Error reading singing_stats.json:', e);
+      }
+
+      const newEntry = {
+        id: Math.random().toString(36).substring(2, 11),
+        timestamp,
+        rootNote,
+        direction,
+        itemName,
+        notes: notes || '',
+        ratingText,
+        ratingValue
+      };
+
+      statsList.push(newEntry);
+      fs.writeFileSync(SINGING_STATS_JSON, JSON.stringify(statsList, null, 2), 'utf-8');
+
+      const esc = (str: string) => String(str).replace(/\|/g, '\\|').trim();
+      const row = `| ${timestamp} | ${esc(rootNote)} | ${esc(direction)} | ${esc(itemName)} | ${esc(notes || '')} | ${esc(ratingText)} | ${ratingValue} / 4 |\n`;
+      fs.appendFileSync(SINGING_STATS_MD, row, 'utf-8');
+
+      res.json({ success: true, entry: newEntry });
+    } catch (err: any) {
+      console.error('Failed to log singing stat:', err);
+      res.status(500).json({ error: 'Failed to write singing stats: ' + err.message });
+    }
+  });
+
+  app.get('/api/singing-stats', (req, res) => {
+    try {
+      initSingingFiles();
+      if (fs.existsSync(SINGING_STATS_JSON)) {
+        const statsList = JSON.parse(fs.readFileSync(SINGING_STATS_JSON, 'utf-8'));
+        res.json({ stats: statsList });
+      } else {
+        res.json({ stats: [] });
+      }
+    } catch (err: any) {
+      console.error('Failed to get singing stats:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/singing-stats/md', (req, res) => {
+    try {
+      initSingingFiles();
+      if (fs.existsSync(SINGING_STATS_MD)) {
+        const content = fs.readFileSync(SINGING_STATS_MD, 'utf-8');
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="SINGING_STATS.md"');
+        res.send(content);
+      } else {
+        res.status(404).send('Markdown file not found');
+      }
+    } catch (err: any) {
+      res.status(500).send('Error downloading file: ' + err.message);
+    }
+  });
+
   // Get all reports (newest first)
   app.get('/api/reports', (req, res) => {
     res.json(readReports());

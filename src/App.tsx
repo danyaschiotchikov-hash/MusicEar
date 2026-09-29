@@ -83,6 +83,7 @@ import { PWAInstallModal } from './components/PWAInstallModal';
 import { ProgressionCatalogModal } from './components/ProgressionCatalogModal';
 import { ChangelogModal, CURRENT_CHANGELOG_VERSION } from './components/ChangelogModal';
 import { AcademicAuditModal } from './components/AcademicAuditModal';
+import { SingingStatsModal } from './components/SingingStatsModal';
 import { useActionTracker } from './context/ActionTrackerContext.tsx';
 
 // Professional Anti-Slop responsive curve: ultra-responsive fast-out slow-in
@@ -438,6 +439,7 @@ export default function App() {
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isAcademicAuditOpen, setIsAcademicAuditOpen] = useState(false);
+  const [isSingingStatsModalOpen, setIsSingingStatsModalOpen] = useState(false);
 
   const handleCloseChangelog = useCallback(() => {
     setIsChangelogOpen(false);
@@ -1208,6 +1210,44 @@ export default function App() {
       }
     );
   }, [currentTask, settings]);
+
+  const handleLogSinging = useCallback(async (ratingText: string, ratingValue: number) => {
+    if (!currentTask || !currentTask.item) return;
+
+    const direction = currentTask.constructionDirection || 'up';
+    const breakdown = getConstructionBreakdown(
+      currentTask.item,
+      currentTask.rootMidi,
+      direction,
+      currentTask.rootNoteName
+    );
+    const notesStr = breakdown.noteNames.join(' - ');
+
+    try {
+      const res = await fetch('/api/singing-stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rootNote: currentTask.rootNoteName,
+          direction: direction === 'up' ? 'Вверх' : 'Вниз',
+          itemName: currentTask.item.name,
+          notes: notesStr,
+          ratingText,
+          ratingValue
+        })
+      });
+
+      if (res.ok) {
+        logAction(`Записана оценка интонирования: ${currentTask.item.name} -> ${ratingText}`);
+        setStatusMessage({
+          text: `Оценка пения «${ratingText}» записана в SINGING_STATS.md!`,
+          type: 'correct'
+        });
+      }
+    } catch (e) {
+      console.error('Failed to log singing stat:', e);
+    }
+  }, [currentTask, logAction]);
 
   const handleUpdateSettings = useCallback((newSettings: Partial<PlaybackSettings>) => {
     setSettings((prev) => {
@@ -1980,59 +2020,103 @@ export default function App() {
             )}
 
             {mode === 'construction' && (
-              <div className="w-full flex items-center gap-1.5">
-                {!currentTask?.revealed ? (
-                  <button
-                    type="button"
-                    onClick={handleConstructionReveal}
-                    disabled={!currentTask}
-                    className="flex-1 h-11 sm:h-12 flex items-center justify-center gap-2 px-4 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm rounded-lg shadow-sm border border-indigo-500 transition cursor-pointer"
-                    title="Проверить построение (Горячая клавиша: Enter или R)"
-                  >
-                    <Eye className="w-4 h-4 shrink-0" />
-                    <span>Проверить построение</span>
-                    <kbd className="hidden sm:inline-block ml-1 text-[10px] px-1.5 py-0.5 rounded bg-white/20 text-white font-mono leading-none">
-                      Enter
-                    </kbd>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleConstructionReveal}
-                    disabled={!currentTask}
-                    className="flex-1 h-11 sm:h-12 flex items-center justify-center gap-2 px-4 bg-slate-800 hover:bg-slate-700 active:scale-[0.99] disabled:opacity-40 text-slate-100 font-semibold text-xs sm:text-sm rounded-lg shadow-sm border border-slate-700 transition cursor-pointer"
-                    title="Слушать построенное еще раз"
-                  >
-                    <RotateCcw className="w-4 h-4 shrink-0" />
-                    <span>Слушать построенное</span>
-                  </button>
+              <div className="w-full flex flex-col gap-2 relative">
+                {currentTask && (
+                  <div className="w-full flex flex-col gap-1 sm:gap-1.5 p-2 bg-slate-905/30 border border-slate-800/40 rounded-xl">
+                    <div className="text-[10px] font-mono text-slate-400 font-bold uppercase tracking-wider text-center">
+                      🎤 Спойте созвучие и оцените точность:
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleLogSinging('Не получилось', 1)}
+                        className="py-1.5 px-0.5 sm:px-1 rounded-lg text-[10px] sm:text-xs font-semibold bg-rose-950/30 hover:bg-rose-900/40 text-rose-300 border border-rose-900/30 active:scale-95 transition-all text-center whitespace-nowrap cursor-pointer"
+                        title="Пение не получилось"
+                      >
+                        ❌ Не вышло
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLogSinging('С трудом', 2)}
+                        className="py-1.5 px-0.5 sm:px-1 rounded-lg text-[10px] sm:text-xs font-semibold bg-amber-950/30 hover:bg-amber-900/40 text-amber-300 border border-amber-900/30 active:scale-95 transition-all text-center whitespace-nowrap cursor-pointer"
+                        title="Способность спеть была сложной или неточной"
+                      >
+                        ⚠️ С трудом
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLogSinging('Чисто', 3)}
+                        className="py-1.5 px-0.5 sm:px-1 rounded-lg text-[10px] sm:text-xs font-semibold bg-indigo-950/30 hover:bg-indigo-900/40 text-indigo-300 border border-indigo-900/30 active:scale-95 transition-all text-center whitespace-nowrap cursor-pointer"
+                        title="Спето чисто и уверенно"
+                      >
+                        💎 Чисто
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLogSinging('Легко', 4)}
+                        className="py-1.5 px-0.5 sm:px-1 rounded-lg text-[10px] sm:text-xs font-semibold bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-300 border border-emerald-900/30 active:scale-95 transition-all text-center whitespace-nowrap cursor-pointer"
+                        title="Легкое и идеальное пение с первой попытки"
+                      >
+                        ✨ Легко
+                      </button>
+                    </div>
+                  </div>
                 )}
 
-                {/* Spacer aligning with Repeat Harmonic below */}
-                <div className="w-11 sm:w-12 shrink-0 pointer-events-none" />
-
-                {/* Step-by-Step Add Note Button */}
-                <button
-                  type="button"
-                  onClick={handleConstructionStepNext}
-                  disabled={!currentTask}
-                  className="w-11 sm:w-12 h-11 sm:h-12 flex items-center justify-center rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 shadow-sm transition cursor-pointer shrink-0 relative active:scale-95"
-                  title={
-                    (currentTask?.constructionDirection || 'up') === 'up'
-                      ? 'Добавить следующий звук вверх (+1 нота)'
-                      : 'Добавить следующий звук вниз (+1 нота)'
-                  }
-                  aria-label="Добавить следующий звук"
-                >
-                  {(currentTask?.constructionDirection || 'up') === 'up' ? (
-                    <ArrowUp className="w-4 h-4 stroke-[2.5] shrink-0" />
+                <div className="w-full flex items-center gap-1.5">
+                  {!currentTask?.revealed ? (
+                    <button
+                      type="button"
+                      onClick={handleConstructionReveal}
+                      disabled={!currentTask}
+                      className="flex-1 h-11 sm:h-12 flex items-center justify-center gap-2 px-4 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm rounded-lg shadow-sm border border-indigo-500 transition cursor-pointer"
+                      title="Проверить построение (Горячая клавиша: Enter или R)"
+                    >
+                      <Eye className="w-4 h-4 shrink-0" />
+                      <span>Проверить построение</span>
+                      <kbd className="hidden sm:inline-block ml-1 text-[10px] px-1.5 py-0.5 rounded bg-white/20 text-white font-mono leading-none">
+                        Enter
+                      </kbd>
+                    </button>
                   ) : (
-                    <ArrowDown className="w-4 h-4 stroke-[2.5] shrink-0" />
+                    <button
+                      type="button"
+                      onClick={handleConstructionReveal}
+                      disabled={!currentTask}
+                      className="flex-1 h-11 sm:h-12 flex items-center justify-center gap-2 px-4 bg-slate-800 hover:bg-slate-700 active:scale-[0.99] disabled:opacity-40 text-slate-100 font-semibold text-xs sm:text-sm rounded-lg shadow-sm border border-slate-700 transition cursor-pointer"
+                      title="Слушать построенное еще раз"
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                      <span>Слушать построенное</span>
+                    </button>
                   )}
-                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-500 text-[10px] font-bold text-white">
-                    +
-                  </span>
-                </button>
+
+                  {/* Spacer aligning with Repeat Harmonic below */}
+                  <div className="w-11 sm:w-12 shrink-0 pointer-events-none" />
+
+                  {/* Step-by-Step Add Note Button */}
+                  <button
+                    type="button"
+                    onClick={handleConstructionStepNext}
+                    disabled={!currentTask}
+                    className="w-11 sm:w-12 h-11 sm:h-12 flex items-center justify-center rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 shadow-sm transition cursor-pointer shrink-0 relative active:scale-95"
+                    title={
+                      (currentTask?.constructionDirection || 'up') === 'up'
+                        ? 'Добавить следующий звук вверх (+1 нота)'
+                        : 'Добавить следующий звук вниз (+1 нота)'
+                    }
+                    aria-label="Добавить следующий звук"
+                  >
+                    {(currentTask?.constructionDirection || 'up') === 'up' ? (
+                      <ArrowUp className="w-4 h-4 stroke-[2.5] shrink-0" />
+                    ) : (
+                      <ArrowDown className="w-4 h-4 stroke-[2.5] shrink-0" />
+                    )}
+                    <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-500 text-[10px] font-bold text-white">
+                      +
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2176,6 +2260,13 @@ export default function App() {
         onOpenProgressionCatalog={() => setIsProgressionCatalogOpen(true)}
         onOpenChangelogModal={() => setIsChangelogOpen(true)}
         onOpenAcademicAuditModal={() => setIsAcademicAuditOpen(true)}
+        onOpenSingingStatsModal={() => setIsSingingStatsModalOpen(true)}
+      />
+
+      {/* Singing Statistics & Obsidian Sync Modal */}
+      <SingingStatsModal
+        isOpen={isSingingStatsModalOpen}
+        onClose={() => setIsSingingStatsModalOpen(false)}
       />
 
       {/* Detailed Statistics Modal */}

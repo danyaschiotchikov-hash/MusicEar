@@ -1353,21 +1353,6 @@ class AudioEngine {
   }
 
   /**
-   * Plays multiple simultaneous chord notes
-   */
-  public playChord(
-    midis: number[],
-    startTime: number,
-    duration: number,
-    velocity: number,
-    settings: PlaybackSettings
-  ) {
-    for (const m of midis) {
-      this.playSingleNote(m, startTime, duration, velocity, settings);
-    }
-  }
-
-  /**
    * Plays a melody sequence of raw MIDI numbers
    */
   public playMidiSequence(

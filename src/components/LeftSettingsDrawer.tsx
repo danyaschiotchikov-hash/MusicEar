@@ -51,6 +51,7 @@ interface LeftSettingsDrawerProps {
   onOpenProgressionCatalog?: () => void;
   onOpenChangelogModal?: () => void;
   onOpenAcademicAuditModal?: () => void;
+  onOpenSingingStatsModal?: () => void;
 }
 
 // Apple HIG iOS-style toggle switch
@@ -110,7 +111,22 @@ export const LeftSettingsDrawer: React.FC<LeftSettingsDrawerProps> = ({
   onOpenProgressionCatalog,
   onOpenChangelogModal,
   onOpenAcademicAuditModal,
+  onOpenSingingStatsModal,
 }) => {
+  const [obsidianVault, setObsidianVault] = useState(() => {
+    return localStorage.getItem('solfege_obsidian_vault') || 'music-vault';
+  });
+  const [obsidianNote, setObsidianNote] = useState(() => {
+    return localStorage.getItem('solfege_obsidian_note') || 'Журнал интонирования';
+  });
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setObsidianVault(localStorage.getItem('solfege_obsidian_vault') || 'music-vault');
+      setObsidianNote(localStorage.getItem('solfege_obsidian_note') || 'Журнал интонирования');
+    }
+  }, [isOpen]);
+
   const handleTimbreChange = (val: TimbreType) => {
     onSettingsChange({ timbre: val });
     if (val === 'salamander' && !sampleStatus.isLoaded && !sampleStatus.isLoading) {
@@ -507,6 +523,78 @@ export const LeftSettingsDrawer: React.FC<LeftSettingsDrawerProps> = ({
                   <span>Каталог 4-голосных оборотов</span>
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* SECTION: OBSIDIAN & SINGING JOURNAL */}
+          <div className="space-y-1.5">
+            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 px-1">
+              Obsidian и журнал интонирования
+            </span>
+            <div className="bg-slate-950/70 rounded-2xl border border-slate-800 p-3 space-y-2.5">
+              <span className="text-slate-300 font-medium block text-xs">
+                Синхронизация с базой знаний Obsidian:
+              </span>
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[10px] text-slate-400 font-medium font-sans uppercase">Vault (Хранилище)</label>
+                    <input
+                      type="text"
+                      value={obsidianVault}
+                      onChange={(e) => {
+                        setObsidianVault(e.target.value);
+                        localStorage.setItem('solfege_obsidian_vault', e.target.value);
+                      }}
+                      placeholder="Имя сейфа"
+                      className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-medium"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] text-slate-400 font-medium font-sans uppercase">Файл заметки</label>
+                    <input
+                      type="text"
+                      value={obsidianNote}
+                      onChange={(e) => {
+                        setObsidianNote(e.target.value);
+                        localStorage.setItem('solfege_obsidian_note', e.target.value);
+                      }}
+                      placeholder="Журнал пения"
+                      className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-medium"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] leading-relaxed">
+                  <p className="font-semibold flex items-center gap-1 mb-0.5 text-xs">
+                    ⚠️ Ошибка «Vault not found»?
+                  </p>
+                  Имя сейфа (Vault) должно <strong>точно совпадать</strong> с названием вашей открытой папки (сейфа) в Obsidian. Убедитесь, что приложение Obsidian запущено и сейф открыт.
+                </div>
+
+                <div className="flex flex-col gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenSingingStatsModal?.();
+                      onClose();
+                    }}
+                    className="w-full py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
+                  >
+                    <History className="w-3.5 h-3.5 text-indigo-200 shrink-0" />
+                    <span>История и статистика пения</span>
+                  </button>
+
+                  <a
+                    href="/api/singing-stats/md"
+                    download="SINGING_STATS.md"
+                    className="w-full py-2 px-3 bg-slate-900 hover:bg-slate-850 text-slate-200 border border-slate-800 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>Скачать SINGING_STATS.md</span>
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
 
