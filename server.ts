@@ -1,4 +1,5 @@
 import express from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
@@ -13,7 +14,33 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.disable('x-powered-by');
+  const adminToken = process.env.ADMIN_API_TOKEN || '';
+  app.use((req, res, next) => {
+    const host = req.headers.host || '';
+    const allowedHosts = (process.env.ALLOWED_HOSTS || 'localhost:3000,127.0.0.1:3000').split(',');
+    if (!allowedHosts.includes(host)) return res.sendStatus(403);
+    if (req.headers.origin && ![`http://${host}`, `https://${host}`].includes(req.headers.origin)) return res.sendStatus(403);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // These paths must never reach Vite's project-root file server.
+    if (/^\/(?:data(?:\/|$)|SINGING_STATS\.md|server\.(?:ts|cjs)|security-auth)/i.test(req.path)) return res.sendStatus(404);
+    next();
+  });
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const apiPath = req.path.toLowerCase();
+    const sensitive = apiPath.startsWith('/singing-stats') ||
+      apiPath.startsWith('/audit') || apiPath.startsWith('/bugs/export') ||
+      (apiPath.startsWith('/reports') && req.method !== 'POST');
+    if (!sensitive) return next();
+    const actual = Buffer.from(req.headers.authorization || '');
+    const expected = Buffer.from(`Bearer ${adminToken}`);
+    if (adminToken.length < 32 || actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      return res.status(401).json({ error: 'Administrator authorization required' });
+    }
+    next();
+  });
+  app.use(express.json({ limit: '64kb' }));
 
   // Data persistence for reports
   const REPORTS_FILE = path.join(process.cwd(), 'data', 'reports.json');
@@ -220,7 +247,7 @@ async function startServer() {
       res.json({ success: true, entry: newEntry });
     } catch (err: any) {
       console.error('Failed to log singing stat:', err);
-      res.status(500).json({ error: 'Failed to write singing stats: ' + err.message });
+      res.status(500).json({ error: 'Failed to write singing stats' });
     }
   });
 
@@ -235,7 +262,7 @@ async function startServer() {
       }
     } catch (err: any) {
       console.error('Failed to get singing stats:', err);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -251,7 +278,7 @@ async function startServer() {
         res.status(404).send('Markdown file not found');
       }
     } catch (err: any) {
-      res.status(500).send('Error downloading file: ' + err.message);
+      res.status(500).send('Error downloading file');
     }
   });
 
@@ -329,7 +356,7 @@ async function startServer() {
       return res.status(201).json({ success: true, bug: inserted });
     } catch (err: any) {
       console.error('Error submitting bug report:', err);
-      return res.status(500).json({ error: 'Не удалось отправить баг-репорт: ' + err.message });
+      return res.status(500).json({ error: 'Не удалось отправить баг-репорт' });
     }
   });
 
@@ -369,7 +396,7 @@ async function startServer() {
       return res.send(csvContent);
     } catch (err: any) {
       console.error('Error exporting bug reports to CSV:', err);
-      return res.status(500).send('Failed to export bug reports: ' + err.message);
+      return res.status(500).send('Failed to export bug reports');
     }
   });
 
@@ -378,6 +405,7 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        fs: { deny: ['.env', '.env.*', '*.{crt,pem,key}', '**/.git/**', '**/data/**', '**/SINGING_STATS.md', '**/server-build/**', '**/server.ts'] },
         hmr: false,
         watch: null,
       },
@@ -386,13 +414,13 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { dotfiles: 'deny' }));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
     console.log(`[Server] Running on http://localhost:${PORT} (env: ${process.env.NODE_ENV || 'development'})`);
   });
 }
