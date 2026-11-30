@@ -40,7 +40,7 @@ jobs:
       - name: Build public frontend only
         run: |
           npm install --ignore-scripts --package-lock=false --legacy-peer-deps
-          npx vite build
+          npx vite build --base="/${GITHUB_REPOSITORY#*/}/"
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
